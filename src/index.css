@@ -1,0 +1,167 @@
+@import "tailwindcss";
+
+@theme {
+  /* Typography (open-source, commercially licensed via Google Fonts) */
+  --font-display: "Cormorant Garamond", Georgia, serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Legacy Rango Marketplace Palette Tokens (preserved for full compatibility) */
+  --color-sand: #f7f5f0;
+  --color-sand-soft: #efeae0;
+  --color-paper: #ffffff;
+  --color-dune: #e5dfd3;
+  --color-slate-ink: #1e293b;
+  --color-slate-deep: #0f172a;
+  --color-slate-muted: #555e6b;
+  --color-brass: #8b6d43;
+  --color-brass-dark: #705632;
+
+  /* Semantic Rango Supplier Design System Tokens */
+  --color-rtg-primary: #17253a;
+  --color-rtg-primary-hover: #0f1a2b;
+  --color-rtg-primary-active: #09111d;
+  --color-rtg-accent: #8b6d43;
+  --color-rtg-accent-hover: #705632;
+  --color-rtg-accent-soft: #f5efe4;
+
+  --color-rtg-canvas: #f7f5f0;
+  --color-rtg-surface: #ffffff;
+  --color-rtg-surface-muted: #faf9f6;
+  --color-rtg-surface-subtle: #f1ede5;
+  --color-rtg-sidebar: #142033;
+  --color-rtg-sidebar-hover: #1e2e47;
+  --color-rtg-sidebar-active: #263957;
+
+  --color-rtg-border: #e3ddd1;
+  --color-rtg-border-strong: #c9c0ae;
+  --color-rtg-focus: #2563eb;
+
+  --color-rtg-text: #17253a;
+  --color-rtg-text-secondary: #475569;
+  --color-rtg-text-muted: #5f6b7a;
+  --color-rtg-text-inverse: #ffffff;
+  --color-rtg-text-disabled: #94a3b8;
+
+  --color-rtg-success: #166534;
+  --color-rtg-success-soft: #f0fdf4;
+  --color-rtg-success-border: #bbf7d0;
+
+  --color-rtg-warning: #92400e;
+  --color-rtg-warning-soft: #fffbeb;
+  --color-rtg-warning-border: #fde68a;
+
+  --color-rtg-danger: #991b1b;
+  --color-rtg-danger-soft: #fef2f2;
+  --color-rtg-danger-border: #fecaca;
+
+  --color-rtg-info: #1e40af;
+  --color-rtg-info-soft: #eff6ff;
+  --color-rtg-info-border: #bfdbfe;
+
+  --color-rtg-neutral: #475569;
+  --color-rtg-neutral-soft: #f1f5f9;
+  --color-rtg-neutral-border: #cbd5e1;
+}
+
+:root {
+  color-scheme: light;
+
+  /* Core aliases */
+  --background: var(--color-rtg-canvas);
+  --foreground: var(--color-rtg-text);
+  --surface: var(--color-rtg-surface);
+  --border: var(--color-rtg-border);
+  --accent: var(--color-rtg-accent);
+
+  /* Resolved semantic tokens for custom styles & components */
+  --rtg-primary: #17253a;
+  --rtg-primary-hover: #0f1a2b;
+  --rtg-accent: #8b6d43;
+  --rtg-accent-hover: #705632;
+  --rtg-accent-soft: #f5efe4;
+
+  --rtg-canvas: #f7f5f0;
+  --rtg-surface: #ffffff;
+  --rtg-surface-muted: #faf9f6;
+  --rtg-surface-subtle: #f1ede5;
+  --rtg-sidebar: #142033;
+
+  --rtg-border: #e3ddd1;
+  --rtg-border-strong: #c9c0ae;
+  --rtg-focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #2563eb;
+
+  --rtg-text: #17253a;
+  --rtg-text-secondary: #475569;
+  --rtg-text-muted: #5f6b7a;
+  --rtg-text-disabled: #94a3b8;
+
+  /* Radii & Elevation */
+  --rtg-radius-sm: 4px;
+  --rtg-radius-md: 6px;
+  --rtg-radius-lg: 8px;
+  --rtg-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --rtg-shadow-md: 0 6px 20px rgba(15, 23, 42, 0.08);
+  --rtg-shadow-lg: 0 16px 40px rgba(15, 23, 42, 0.14);
+
+  /* Motion */
+  --rtg-ease: cubic-bezier(0.16, 1, 0.3, 1);
+  --rtg-duration: 160ms;
+}
+
+html,
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+h1,
+h2,
+.font-display {
+  text-wrap: balance;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Consistent keyboard focus indicator for all interactive controls */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid #2563eb;
+  outline-offset: 2px;
+}
+
+/* Subtle horizontal scrollbar for compact mobile tab strips */
+.rtg-scroll-x {
+  scrollbar-width: thin;
+  scrollbar-color: #c9c0ae transparent;
+}
+.rtg-scroll-x::-webkit-scrollbar {
+  height: 5px;
+}
+.rtg-scroll-x::-webkit-scrollbar-thumb {
+  background-color: #c9c0ae;
+  border-radius: 999px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff;
+  }
+}

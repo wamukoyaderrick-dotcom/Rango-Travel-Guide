@@ -1,0 +1,1260 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 1 / Safety Net: Global default-deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Global Helpers
+    // -----------------------------------------------------------------------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedOwner() {
+      return isVerified() && request.auth.token.email == 'wamukoyaderrick@gmail.com';
+    }
+
+    function hasAdminDoc() {
+      return isSignedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+
+    function adminRole() {
+      return get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role;
+    }
+
+    function isAdmin() {
+      return isBootstrappedOwner() || hasAdminDoc();
+    }
+
+    function isSuperAdmin() {
+      return isBootstrappedOwner() || (hasAdminDoc() && adminRole() == 'super_admin');
+    }
+
+    function isFinanceAdmin() {
+      return isBootstrappedOwner() || (hasAdminDoc() && adminRole() in ['super_admin', 'finance']);
+    }
+
+    function isOpsAdmin() {
+      return isBootstrappedOwner() || (hasAdminDoc() && adminRole() in ['super_admin', 'operations']);
+    }
+
+    function isSupplierManager() {
+      return isBootstrappedOwner() || (hasAdminDoc() && adminRole() in ['super_admin', 'supplier_manager']);
+    }
+
+    function isOptString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptList(data, key, maxLen) {
+      return !(key in data) || (data[key] is list && data[key].size() <= maxLen);
+    }
+
+    function isOptMap(data, key) {
+      return !(key in data) || data[key] is map;
+    }
+
+    function isNonNegInt(val) {
+      return val is int && val >= 0;
+    }
+
+    // -----------------------------------------------------------------------
+    // Entity Validation Blueprints
+    // -----------------------------------------------------------------------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'photoUrl', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && isOptString(data, 'photoUrl', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivate(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'phone', 'nationality', 'preferredCurrency', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isOptString(data, 'phone', 40)
+        && isOptString(data, 'nationality', 80)
+        && (!('preferredCurrency' in data) || data.preferredCurrency == 'AED')
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAdmin(data) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'inviteId', 'createdAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isOptString(data, 'displayName', 120)
+        && data.role in ['super_admin', 'operations', 'finance', 'supplier_manager']
+        && isOptString(data, 'inviteId', 128)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAdminInvite(data) {
+      return data.keys().hasAll(['inviteId', 'email', 'role', 'status', 'invitedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['inviteId', 'email', 'role', 'status', 'invitedByUid', 'acceptedByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.inviteId)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && data.role in ['super_admin', 'operations', 'finance', 'supplier_manager']
+        && data.status in ['pending', 'accepted', 'revoked']
+        && isValidId(data.invitedByUid)
+        && isOptString(data, 'acceptedByUid', 128)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSupplier(data) {
+      return data.keys().hasAll(['supplierId', 'ownerUid', 'businessName', 'contactName', 'contactEmail', 'emirate', 'tradeLicenseRef', 'status', 'commissionBps', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['supplierId', 'ownerUid', 'businessName', 'contactName', 'contactEmail', 'contactPhone', 'emirate', 'tradeLicenseRef', 'description', 'status', 'commissionBps', 'adminNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.supplierId)
+        && isValidId(data.ownerUid)
+        && data.businessName is string && data.businessName.size() >= 2 && data.businessName.size() <= 140
+        && data.contactName is string && data.contactName.size() >= 2 && data.contactName.size() <= 120
+        && data.contactEmail is string && data.contactEmail.size() >= 3 && data.contactEmail.size() <= 200
+        && isOptString(data, 'contactPhone', 40)
+        && data.emirate in ['Dubai', 'Abu Dhabi', 'Ras Al Khaimah', 'Sharjah', 'Fujairah']
+        && data.tradeLicenseRef is string && data.tradeLicenseRef.size() >= 2 && data.tradeLicenseRef.size() <= 100
+        && isOptString(data, 'description', 1000)
+        && data.status in ['pending', 'approved', 'rejected', 'suspended']
+        && data.commissionBps is int && data.commissionBps >= 0 && data.commissionBps <= 5000
+        && isOptString(data, 'adminNote', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivity(data) {
+      return data.keys().hasAll(['activityId', 'supplierId', 'supplierOwnerUid', 'supplierName', 'title', 'destination', 'category', 'durationLabel', 'meetingPoint', 'cancellationPolicy', 'basePriceMinor', 'currency', 'imageUrl', 'timezone', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'activityId', 'supplierId', 'supplierOwnerUid', 'supplierName',
+          'title', 'subtitle', 'description', 'richDescription',
+          'highlights', 'exclusions', 'inclusions', 'packages',
+          'destination', 'category', 'durationLabel', 'meetingPoint',
+          'cancellationPolicy', 'basePriceMinor', 'currency', 'imageUrl',
+          'timezone', 'status', 'primaryPricingModel', 'commissionBps',
+          'completionPct', 'revisionNumber', 'lastReviewFeedback',
+          'lastReviewedBy', 'lastReviewedAt', 'location', 'scheduleConfig',
+          'bookingRequirements', 'cancellationConfig', 'additionalInfo',
+          'categoryConfig', 'featuredResourceIds', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.activityId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() >= 2 && data.supplierName.size() <= 140
+        && data.title is string && data.title.size() >= 3 && data.title.size() <= 160
+        && isOptString(data, 'subtitle', 300)
+        && isOptString(data, 'description', 6000)
+        && isOptString(data, 'richDescription', 8000)
+        && data.destination in ['Dubai', 'Abu Dhabi', 'Ras Al Khaimah', 'Sharjah', 'Fujairah']
+        && data.category in ['Desert', 'Architecture', 'Water', 'Culture', 'Mountains', 'Private']
+        && data.durationLabel is string && data.durationLabel.size() >= 1 && data.durationLabel.size() <= 60
+        && data.meetingPoint is string && data.meetingPoint.size() <= 300
+        && data.cancellationPolicy in ['flexible_24h', 'moderate_48h', 'non_refundable']
+        && isNonNegInt(data.basePriceMinor) && data.basePriceMinor <= 100000000
+        && data.currency == 'AED'
+        && data.imageUrl is string && data.imageUrl.size() <= 800
+        && isOptList(data, 'inclusions', 30)
+        && isOptList(data, 'highlights', 30)
+        && isOptList(data, 'exclusions', 30)
+        && isOptList(data, 'packages', 15)
+        && isOptList(data, 'featuredResourceIds', 20)
+        && isOptMap(data, 'location')
+        && isOptMap(data, 'scheduleConfig')
+        && isOptMap(data, 'bookingRequirements')
+        && isOptMap(data, 'cancellationConfig')
+        && isOptMap(data, 'additionalInfo')
+        && isOptMap(data, 'categoryConfig')
+        && (!('primaryPricingModel' in data) || data.primaryPricingModel in ['per_person', 'per_unit', 'per_group', 'tiered'])
+        && (!('commissionBps' in data) || (isNonNegInt(data.commissionBps) && data.commissionBps <= 5000))
+        && (!('completionPct' in data) || (isNonNegInt(data.completionPct) && data.completionPct <= 100))
+        && (!('revisionNumber' in data) || isNonNegInt(data.revisionNumber))
+        && isOptString(data, 'lastReviewFeedback', 1000)
+        && isOptString(data, 'lastReviewedBy', 200)
+        && isOptString(data, 'lastReviewedAt', 60)
+        && data.timezone == 'Asia/Dubai'
+        && data.status in ['draft', 'pending_review', 'pending_approval', 'approved', 'published', 'changes_requested', 'paused', 'rejected', 'archived']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityOption(data) {
+      return data.keys().hasAll(['optionId', 'activityId', 'supplierId', 'supplierOwnerUid', 'name', 'durationMinutes', 'prepMinutes', 'turnaroundMinutes', 'priceMinor', 'pricingModel', 'participantsPerUnit', 'minParticipants', 'maxParticipants', 'capacityPerDeparture', 'unitsRequiredPerBooking', 'bookingCutoffMinutes', 'cancellationPolicy', 'confirmationMethod', 'status', 'sortOrder', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'optionId', 'activityId', 'supplierId', 'supplierOwnerUid',
+          'name', 'description', 'durationMinutes', 'prepMinutes', 'turnaroundMinutes',
+          'priceMinor', 'childPriceMinor', 'pricingModel', 'participantsPerUnit',
+          'minParticipants', 'maxParticipants', 'capacityPerDeparture',
+          'resourceIds', 'unitsRequiredPerBooking', 'availableDays',
+          'departureTimes', 'blockedDates', 'bookingCutoffMinutes',
+          'cancellationPolicy', 'confirmationMethod', 'status', 'sortOrder',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.optionId)
+        && isValidId(data.activityId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && isOptString(data, 'description', 1000)
+        && data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 1440
+        && isNonNegInt(data.prepMinutes) && data.prepMinutes <= 240
+        && isNonNegInt(data.turnaroundMinutes) && data.turnaroundMinutes <= 240
+        && isNonNegInt(data.priceMinor) && data.priceMinor <= 100000000
+        && (!('childPriceMinor' in data) || isNonNegInt(data.childPriceMinor))
+        && data.pricingModel in ['per_person', 'per_unit', 'per_group', 'tiered']
+        && data.participantsPerUnit is int && data.participantsPerUnit >= 1 && data.participantsPerUnit <= 100
+        && data.minParticipants is int && data.minParticipants >= 1 && data.minParticipants <= 100
+        && data.maxParticipants is int && data.maxParticipants >= 1 && data.maxParticipants <= 200
+        && data.capacityPerDeparture is int && data.capacityPerDeparture >= 1 && data.capacityPerDeparture <= 500
+        && isOptList(data, 'resourceIds', 20)
+        && data.unitsRequiredPerBooking is int && data.unitsRequiredPerBooking >= 1 && data.unitsRequiredPerBooking <= 50
+        && isOptList(data, 'availableDays', 7)
+        && isOptList(data, 'departureTimes', 48)
+        && isOptList(data, 'blockedDates', 120)
+        && isNonNegInt(data.bookingCutoffMinutes) && data.bookingCutoffMinutes <= 10080
+        && data.cancellationPolicy in ['flexible_24h', 'moderate_48h', 'non_refundable']
+        && data.confirmationMethod in ['instant', 'manual']
+        && data.status in ['active', 'inactive', 'archived']
+        && isNonNegInt(data.sortOrder)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidActivityMedia(data) {
+      return data.keys().hasAll(['mediaId', 'activityId', 'supplierId', 'supplierOwnerUid', 'type', 'url', 'isFeatured', 'sortOrder', 'source', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'mediaId', 'activityId', 'supplierId', 'supplierOwnerUid',
+          'type', 'url', 'caption', 'altText', 'isFeatured', 'sortOrder',
+          'source', 'mimeType', 'sizeBytes', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.mediaId)
+        && isValidId(data.activityId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.type in ['image', 'video']
+        && data.url is string && data.url.size() >= 1 && data.url.size() <= 800
+        && isOptString(data, 'caption', 240)
+        && isOptString(data, 'altText', 240)
+        && data.isFeatured is bool
+        && isNonNegInt(data.sortOrder)
+        && data.source in ['upload', 'url']
+        && isOptString(data, 'mimeType', 80)
+        && (!('sizeBytes' in data) || isNonNegInt(data.sizeBytes))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryResource(data) {
+      return data.keys().hasAll(['resourceId', 'supplierId', 'supplierOwnerUid', 'name', 'resourceType', 'totalQuantity', 'maxOccupancyPerUnit', 'defaultPrepMinutes', 'defaultTurnaroundMinutes', 'status', 'maintenanceBlocks', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'resourceId', 'supplierId', 'supplierOwnerUid', 'name',
+          'resourceType', 'totalQuantity', 'maxOccupancyPerUnit',
+          'defaultPrepMinutes', 'defaultTurnaroundMinutes', 'status',
+          'notes', 'maintenanceBlocks', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.resourceId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 140
+        && data.resourceType in ['jet_ski', 'boat', 'vehicle', 'instructor', 'equipment', 'room', 'other']
+        && data.totalQuantity is int && data.totalQuantity >= 1 && data.totalQuantity <= 1000
+        && data.maxOccupancyPerUnit is int && data.maxOccupancyPerUnit >= 1 && data.maxOccupancyPerUnit <= 200
+        && isNonNegInt(data.defaultPrepMinutes) && data.defaultPrepMinutes <= 240
+        && isNonNegInt(data.defaultTurnaroundMinutes) && data.defaultTurnaroundMinutes <= 240
+        && data.status in ['active', 'maintenance', 'retired']
+        && isOptString(data, 'notes', 500)
+        && data.maintenanceBlocks is list && data.maintenanceBlocks.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidResourceSchedule(data) {
+      return data.keys().hasAll(['scheduleId', 'resourceId', 'supplierId', 'supplierOwnerUid', 'dateLabel', 'totalQuantity', 'blocks', 'version', 'updatedAt'])
+        && data.keys().hasOnly(['scheduleId', 'resourceId', 'supplierId', 'supplierOwnerUid', 'dateLabel', 'totalQuantity', 'blocks', 'version', 'updatedAt'])
+        && isValidId(data.scheduleId)
+        && isValidId(data.resourceId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.dateLabel is string && data.dateLabel.size() == 10
+        && data.totalQuantity is int && data.totalQuantity >= 1 && data.totalQuantity <= 1000
+        && data.blocks is list && data.blocks.size() <= 400
+        && isNonNegInt(data.version)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAllocation(data) {
+      return data.keys().hasAll(['allocationId', 'resourceId', 'activityId', 'optionId', 'supplierId', 'supplierOwnerUid', 'dateLabel', 'startTime', 'endTime', 'startMin', 'endMin', 'quantityAllocated', 'refType', 'refId', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'allocationId', 'resourceId', 'activityId', 'optionId',
+          'supplierId', 'supplierOwnerUid', 'dateLabel', 'startTime',
+          'endTime', 'startMin', 'endMin', 'quantityAllocated',
+          'refType', 'refId', 'status', 'expiresAtMs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.allocationId)
+        && isValidId(data.resourceId)
+        && isValidId(data.activityId)
+        && isValidId(data.optionId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.dateLabel is string && data.dateLabel.size() == 10
+        && isNonNegInt(data.startMin)
+        && isNonNegInt(data.endMin)
+        && data.quantityAllocated is int && data.quantityAllocated >= 1 && data.quantityAllocated <= 200
+        && data.refType in ['hold', 'booking']
+        && isValidId(data.refId)
+        && data.status in ['held', 'confirmed', 'released', 'cancelled']
+        && (!('expiresAtMs' in data) || isNonNegInt(data.expiresAtMs))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRevision(data) {
+      return data.keys().hasAll(['revisionId', 'activityId', 'supplierId', 'supplierOwnerUid', 'revisionNumber', 'action', 'actorUid', 'actorEmail', 'actorRole', 'snapshotSummary', 'createdAt'])
+        && data.keys().hasOnly([
+          'revisionId', 'activityId', 'supplierId', 'supplierOwnerUid',
+          'revisionNumber', 'action', 'feedback', 'actorUid',
+          'actorEmail', 'actorRole', 'snapshotSummary', 'createdAt'
+        ])
+        && isValidId(data.revisionId)
+        && isValidId(data.activityId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && isNonNegInt(data.revisionNumber)
+        && data.action in ['draft_saved', 'submitted', 'approved', 'published', 'changes_requested', 'rejected', 'paused', 'archived', 'resubmitted']
+        && isOptString(data, 'feedback', 1000)
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() <= 200
+        && data.actorRole in ['supplier', 'admin']
+        && data.snapshotSummary is string && data.snapshotSummary.size() <= 600
+        && data.createdAt is timestamp;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll(['reviewId', 'activityId', 'supplierId', 'supplierOwnerUid', 'customerUid', 'customerName', 'rating', 'comment', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'reviewId', 'activityId', 'supplierId', 'supplierOwnerUid',
+          'bookingId', 'customerUid', 'customerName', 'rating', 'comment',
+          'supplierReply', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.reviewId)
+        && isValidId(data.activityId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && isOptString(data, 'bookingId', 128)
+        && isValidId(data.customerUid)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 120
+        && data.rating is int && data.rating >= 1 && data.rating <= 5
+        && data.comment is string && data.comment.size() >= 2 && data.comment.size() <= 1500
+        && isOptString(data, 'supplierReply', 1000)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSlot(data) {
+      return data.keys().hasAll(['slotId', 'activityId', 'supplierId', 'supplierOwnerUid', 'dateLabel', 'timeLabel', 'startUtc', 'timezone', 'capacityTotal', 'capacityHeld', 'capacityBooked', 'priceMinor', 'currency', 'status', 'version', 'updatedAt'])
+        && data.keys().hasOnly(['slotId', 'activityId', 'optionId', 'supplierId', 'supplierOwnerUid', 'dateLabel', 'timeLabel', 'startUtc', 'timezone', 'capacityTotal', 'capacityHeld', 'capacityBooked', 'priceMinor', 'currency', 'status', 'version', 'updatedAt'])
+        && isValidId(data.slotId)
+        && isValidId(data.activityId)
+        && isOptString(data, 'optionId', 128)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.dateLabel is string && data.dateLabel.size() <= 20
+        && data.timeLabel is string && data.timeLabel.size() <= 20
+        && data.startUtc is string && data.startUtc.size() <= 40
+        && data.timezone == 'Asia/Dubai'
+        && isNonNegInt(data.capacityTotal) && data.capacityTotal >= 1 && data.capacityTotal <= 500
+        && isNonNegInt(data.capacityHeld)
+        && isNonNegInt(data.capacityBooked)
+        && data.capacityHeld + data.capacityBooked <= data.capacityTotal
+        && isNonNegInt(data.priceMinor) && data.priceMinor <= 100000000
+        && data.currency == 'AED'
+        && data.status in ['active', 'closed']
+        && isNonNegInt(data.version)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHold(data) {
+      return data.keys().hasAll(['holdId', 'slotId', 'activityId', 'customerUid', 'quantity', 'expiresAtMs', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['holdId', 'slotId', 'activityId', 'optionId', 'customerUid', 'quantity', 'unitsReserved', 'resourceAllocations', 'expiresAtMs', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.holdId)
+        && isValidId(data.slotId)
+        && isValidId(data.activityId)
+        && isOptString(data, 'optionId', 128)
+        && isValidId(data.customerUid)
+        && data.quantity is int && data.quantity >= 1 && data.quantity <= 50
+        && (!('unitsReserved' in data) || (data.unitsReserved is int && data.unitsReserved >= 1 && data.unitsReserved <= 50))
+        && isOptList(data, 'resourceAllocations', 10)
+        && data.expiresAtMs is int && data.expiresAtMs > 0
+        && data.status in ['active', 'converted', 'released', 'expired']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['bookingId', 'bookingRef', 'ticketId', 'idempotencyKey', 'customerUid', 'leadName', 'leadEmail', 'supplierId', 'supplierOwnerUid', 'supplierName', 'activityId', 'activityTitle', 'slotId', 'slotDateLabel', 'slotTimeLabel', 'timezone', 'cancellationPolicy', 'participantCount', 'grossMinor', 'discountMinor', 'feesMinor', 'taxMinor', 'commissionBps', 'commissionMinor', 'supplierNetMinor', 'refundMinor', 'currency', 'paymentMode', 'paymentStatus', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'bookingId', 'bookingRef', 'ticketId', 'idempotencyKey',
+          'customerUid', 'leadName', 'leadEmail', 'leadPhone',
+          'supplierId', 'supplierOwnerUid', 'supplierName',
+          'activityId', 'activityTitle', 'destination', 'packageName',
+          'optionId', 'optionName', 'durationMinutes', 'pricingModel',
+          'unitsReserved', 'unitPriceMinor', 'addonsMinor', 'selectedAddons',
+          'confirmationMethod', 'cancellationSummary', 'resourceAllocations',
+          'slotId', 'holdId', 'slotDateLabel', 'slotTimeLabel', 'timezone',
+          'cancellationPolicy', 'participantCount', 'grossMinor',
+          'discountMinor', 'feesMinor', 'taxMinor', 'commissionBps',
+          'commissionMinor', 'supplierNetMinor', 'refundMinor',
+          'currency', 'paymentMode', 'paymentStatus', 'status',
+          'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.bookingId)
+        && data.bookingRef is string && data.bookingRef.size() >= 6 && data.bookingRef.size() <= 40
+        && isValidId(data.ticketId)
+        && isValidId(data.idempotencyKey)
+        && isValidId(data.customerUid)
+        && data.leadName is string && data.leadName.size() >= 2 && data.leadName.size() <= 120
+        && data.leadEmail is string && data.leadEmail.size() >= 3 && data.leadEmail.size() <= 200
+        && isOptString(data, 'leadPhone', 40)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() <= 140
+        && isValidId(data.activityId)
+        && data.activityTitle is string && data.activityTitle.size() <= 160
+        && isOptString(data, 'destination', 40)
+        && isOptString(data, 'packageName', 140)
+        && isOptString(data, 'optionId', 128)
+        && isOptString(data, 'optionName', 140)
+        && (!('durationMinutes' in data) || (data.durationMinutes is int && data.durationMinutes >= 15 && data.durationMinutes <= 1440))
+        && (!('pricingModel' in data) || data.pricingModel in ['per_person', 'per_unit', 'per_group', 'tiered'])
+        && (!('unitsReserved' in data) || isNonNegInt(data.unitsReserved))
+        && (!('unitPriceMinor' in data) || isNonNegInt(data.unitPriceMinor))
+        && (!('addonsMinor' in data) || isNonNegInt(data.addonsMinor))
+        && isOptList(data, 'selectedAddons', 20)
+        && (!('confirmationMethod' in data) || data.confirmationMethod in ['instant', 'manual'])
+        && isOptString(data, 'cancellationSummary', 400)
+        && isOptList(data, 'resourceAllocations', 10)
+        && isValidId(data.slotId)
+        && isOptString(data, 'holdId', 128)
+        && data.slotDateLabel is string && data.slotDateLabel.size() <= 20
+        && data.slotTimeLabel is string && data.slotTimeLabel.size() <= 20
+        && data.timezone == 'Asia/Dubai'
+        && data.cancellationPolicy in ['flexible_24h', 'moderate_48h', 'non_refundable']
+        && data.participantCount is int && data.participantCount >= 1 && data.participantCount <= 50
+        && isNonNegInt(data.grossMinor)
+        && isNonNegInt(data.discountMinor)
+        && isNonNegInt(data.feesMinor)
+        && isNonNegInt(data.taxMinor)
+        && isNonNegInt(data.commissionBps) && data.commissionBps <= 5000
+        && isNonNegInt(data.commissionMinor)
+        && isNonNegInt(data.supplierNetMinor)
+        && isNonNegInt(data.refundMinor)
+        && data.commissionMinor + data.supplierNetMinor == data.grossMinor - data.discountMinor + data.feesMinor + data.taxMinor
+        && data.currency == 'AED'
+        && data.paymentMode == 'sandbox'
+        && data.paymentStatus in ['sandbox_paid', 'refund_pending', 'refunded']
+        && data.status in ['confirmed', 'cancelled', 'checked_in']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTicket(data) {
+      return data.keys().hasAll(['ticketId', 'bookingId', 'bookingRef', 'customerUid', 'supplierId', 'supplierOwnerUid', 'supplierName', 'activityTitle', 'destination', 'slotDateLabel', 'slotTimeLabel', 'timezone', 'participantCount', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ticketId', 'bookingId', 'bookingRef', 'customerUid', 'supplierId', 'supplierOwnerUid', 'supplierName', 'activityTitle', 'destination', 'slotDateLabel', 'slotTimeLabel', 'timezone', 'participantCount', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.ticketId) && data.ticketId.size() >= 12
+        && isValidId(data.bookingId)
+        && data.bookingRef is string && data.bookingRef.size() <= 40
+        && isValidId(data.customerUid)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() <= 140
+        && data.activityTitle is string && data.activityTitle.size() <= 160
+        && data.destination is string && data.destination.size() <= 40
+        && data.slotDateLabel is string && data.slotDateLabel.size() <= 20
+        && data.slotTimeLabel is string && data.slotTimeLabel.size() <= 20
+        && data.timezone == 'Asia/Dubai'
+        && data.participantCount is int && data.participantCount >= 1 && data.participantCount <= 50
+        && data.status in ['valid', 'checked_in', 'cancelled']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRefund(data) {
+      return data.keys().hasAll(['refundId', 'bookingId', 'bookingRef', 'customerUid', 'supplierId', 'supplierOwnerUid', 'amountMinor', 'currency', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['refundId', 'bookingId', 'bookingRef', 'customerUid', 'supplierId', 'supplierOwnerUid', 'amountMinor', 'currency', 'reason', 'status', 'createdAt', 'updatedAt'])
+        && isValidId(data.refundId)
+        && isValidId(data.bookingId)
+        && data.bookingRef is string && data.bookingRef.size() <= 40
+        && isValidId(data.customerUid)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && isNonNegInt(data.amountMinor)
+        && data.currency == 'AED'
+        && data.reason is string && data.reason.size() <= 400
+        && data.status in ['requested', 'approved', 'refunded', 'rejected']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCommissionRule(data) {
+      return data.keys().hasAll(['ruleId', 'defaultCommissionBps', 'vatBps', 'settlementThresholdMinor', 'settlementBasis', 'requireActivityApproval', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['ruleId', 'defaultCommissionBps', 'vatBps', 'settlementThresholdMinor', 'settlementBasis', 'requireActivityApproval', 'updatedByUid', 'updatedAt'])
+        && isValidId(data.ruleId)
+        && data.defaultCommissionBps is int && data.defaultCommissionBps >= 0 && data.defaultCommissionBps <= 5000
+        && data.vatBps is int && data.vatBps >= 0 && data.vatBps <= 2000
+        && isNonNegInt(data.settlementThresholdMinor)
+        && data.settlementBasis in ['gross', 'net']
+        && data.requireActivityApproval is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLedgerEntry(data) {
+      return data.keys().hasAll(['entryId', 'supplierId', 'supplierOwnerUid', 'entryType', 'amountMinor', 'currency', 'note', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['entryId', 'bookingId', 'bookingRef', 'supplierId', 'supplierOwnerUid', 'entryType', 'amountMinor', 'currency', 'note', 'createdByUid', 'createdAt'])
+        && isValidId(data.entryId)
+        && isOptString(data, 'bookingId', 128)
+        && isOptString(data, 'bookingRef', 40)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.entryType in ['booking_gross', 'commission_fee', 'refund_debit', 'settlement_payout']
+        && isNonNegInt(data.amountMinor)
+        && data.currency == 'AED'
+        && data.note is string && data.note.size() <= 300
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSettlement(data) {
+      return data.keys().hasAll(['settlementId', 'supplierId', 'supplierOwnerUid', 'supplierName', 'grossEligibleMinor', 'commissionMinor', 'refundsMinor', 'netPayableMinor', 'currency', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['settlementId', 'supplierId', 'supplierOwnerUid', 'supplierName', 'grossEligibleMinor', 'commissionMinor', 'refundsMinor', 'netPayableMinor', 'currency', 'status', 'adminNote', 'createdAt', 'updatedAt'])
+        && isValidId(data.settlementId)
+        && isValidId(data.supplierId)
+        && isValidId(data.supplierOwnerUid)
+        && data.supplierName is string && data.supplierName.size() <= 140
+        && isNonNegInt(data.grossEligibleMinor)
+        && isNonNegInt(data.commissionMinor)
+        && isNonNegInt(data.refundsMinor)
+        && isNonNegInt(data.netPayableMinor)
+        && data.netPayableMinor == data.grossEligibleMinor - data.commissionMinor - data.refundsMinor
+        && data.currency == 'AED'
+        && data.status in ['requested', 'approved', 'paid', 'rejected']
+        && isOptString(data, 'adminNote', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['notificationId', 'recipientUid', 'recipientRole', 'recipientMasked', 'type', 'subject', 'bodyPreview', 'deliveryStatus', 'retryCount', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['notificationId', 'recipientUid', 'recipientRole', 'recipientMasked', 'type', 'subject', 'bodyPreview', 'deliveryStatus', 'retryCount', 'relatedRef', 'createdAt', 'updatedAt'])
+        && isValidId(data.notificationId)
+        && isValidId(data.recipientUid)
+        && data.recipientRole in ['customer', 'supplier', 'admin']
+        && data.recipientMasked is string && data.recipientMasked.size() <= 160
+        && data.type in ['booking_ticket', 'supplier_booking_alert', 'cancellation_customer', 'cancellation_supplier', 'supplier_status', 'activity_review', 'settlement_update', 'admin_invite']
+        && data.subject is string && data.subject.size() <= 200
+        && data.bodyPreview is string && data.bodyPreview.size() <= 1500
+        && data.deliveryStatus in ['logged_sandbox', 'queued', 'failed']
+        && isNonNegInt(data.retryCount) && data.retryCount <= 20
+        && isOptString(data, 'relatedRef', 80)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAuditEvent(data) {
+      return data.keys().hasAll(['eventId', 'actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && data.keys().hasOnly(['eventId', 'actorUid', 'actorEmail', 'action', 'targetType', 'targetId', 'summary', 'createdAt'])
+        && isValidId(data.eventId)
+        && isValidId(data.actorUid)
+        && data.actorEmail is string && data.actorEmail.size() <= 200
+        && data.action is string && data.action.size() <= 100
+        && data.targetType is string && data.targetType.size() <= 60
+        && data.targetId is string && data.targetId.size() <= 128
+        && data.summary is string && data.summary.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // -----------------------------------------------------------------------
+    // Users & Split PII
+    // -----------------------------------------------------------------------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(userId) && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(userId) && isValidUser(incoming())
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isVerified() && isValidId(userId) && docId == 'profile' && isOwner(userId)
+          && isValidUserPrivate(incoming())
+          && incoming().uid == request.auth.uid
+          && incoming().updatedAt == request.time;
+        allow update: if isVerified() && isValidId(userId) && docId == 'profile' && isValidUserPrivate(incoming())
+          && isOwner(userId)
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'nationality', 'preferredCurrency', 'updatedAt']);
+      }
+    }
+
+    // -----------------------------------------------------------------------
+    // Admins & Invitations
+    // -----------------------------------------------------------------------
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerified() && isValidId(adminId) && isValidAdmin(incoming())
+        && incoming().createdAt == request.time
+        && (
+          (isBootstrappedOwner() && adminId == request.auth.uid && incoming().uid == request.auth.uid && incoming().role == 'super_admin')
+          || (isSuperAdmin() && incoming().uid == adminId)
+          || (
+            adminId == request.auth.uid
+            && incoming().uid == request.auth.uid
+            && ('inviteId' in incoming())
+            && exists(/databases/$(database)/documents/adminInvites/$(incoming().inviteId))
+            && get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.status == 'pending'
+            && get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.email == request.auth.token.email
+            && get(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.role == incoming().role
+            && getAfter(/databases/$(database)/documents/adminInvites/$(incoming().inviteId)).data.status == 'accepted'
+          )
+        );
+      allow update: if isSuperAdmin() && isValidId(adminId) && isValidAdmin(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName']);
+      allow delete: if isSuperAdmin() && isValidId(adminId) && adminId != request.auth.uid;
+    }
+
+    match /adminInvites/{inviteId} {
+      allow get: if isValidId(inviteId) && (isSuperAdmin() || (isVerified() && existing().email == request.auth.token.email));
+      allow list: if isAdmin() || (isVerified() && existing().email == request.auth.token.email);
+      allow create: if isSuperAdmin() && isValidId(inviteId) && isValidAdminInvite(incoming())
+        && incoming().inviteId == inviteId
+        && incoming().invitedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(inviteId) && isValidAdminInvite(incoming())
+        && incoming().inviteId == existing().inviteId
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().invitedByUid == existing().invitedByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSuperAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (
+            existing().status == 'pending'
+            && existing().email == request.auth.token.email
+            && incoming().status == 'accepted'
+            && incoming().acceptedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'acceptedByUid', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/admins/$(request.auth.uid))
+          )
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Suppliers
+    // -----------------------------------------------------------------------
+    match /suppliers/{supplierId} {
+      allow get: if isValidId(supplierId) && (isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid));
+      allow list: if isAdmin() || (isSignedIn() && existing().ownerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(supplierId) && isValidSupplier(incoming())
+        && incoming().supplierId == supplierId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (incoming().ownerUid == request.auth.uid && incoming().status == 'pending' && incoming().commissionBps == 2500)
+          || isSupplierManager()
+        );
+      allow update: if isVerified() && isValidId(supplierId) && isValidSupplier(incoming())
+        && incoming().supplierId == existing().supplierId
+        && incoming().ownerUid == existing().ownerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().ownerUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['businessName', 'contactName', 'contactEmail', 'contactPhone', 'emirate', 'tradeLicenseRef', 'description', 'updatedAt']))
+          || (isSupplierManager()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'commissionBps', 'adminNote', 'updatedAt']))
+          || isSuperAdmin()
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Activities
+    // -----------------------------------------------------------------------
+    match /activities/{activityId} {
+      allow get: if isValidId(activityId) && (
+        existing().status in ['approved', 'published']
+        || isAdmin()
+        || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid)
+      );
+      allow list: if existing().status in ['approved', 'published']
+        || isAdmin()
+        || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(activityId) && isValidActivity(incoming())
+        && incoming().activityId == activityId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+        && (
+          isSupplierManager()
+          || (
+            incoming().supplierOwnerUid == request.auth.uid
+            && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == request.auth.uid
+            && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.status == 'approved'
+            && incoming().status in ['draft', 'pending_review', 'pending_approval']
+            && (!('commissionBps' in incoming()) || incoming().commissionBps == get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.commissionBps)
+          )
+        );
+      allow update: if isVerified() && isValidId(activityId) && isValidActivity(incoming())
+        && incoming().activityId == existing().activityId
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isSupplierManager()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'lastReviewFeedback', 'lastReviewedBy', 'lastReviewedAt',
+              'commissionBps', 'updatedAt'
+            ]))
+          || isSuperAdmin()
+          || (
+            existing().supplierOwnerUid == request.auth.uid
+            && (
+              incoming().status in ['draft', 'pending_review', 'pending_approval', 'paused', 'archived']
+              || (existing().status in ['approved', 'published', 'changes_requested'] && incoming().status == existing().status)
+            )
+            && (!('commissionBps' in incoming()) || incoming().commissionBps == existing().commissionBps)
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'subtitle', 'description', 'richDescription',
+              'highlights', 'exclusions', 'inclusions', 'packages',
+              'destination', 'category', 'durationLabel', 'meetingPoint',
+              'cancellationPolicy', 'basePriceMinor', 'imageUrl',
+              'status', 'primaryPricingModel', 'completionPct',
+              'revisionNumber', 'location', 'scheduleConfig',
+              'bookingRequirements', 'cancellationConfig', 'additionalInfo',
+              'categoryConfig', 'featuredResourceIds', 'updatedAt'
+            ])
+          )
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Activity Options (Multiple Bookable Variations per Activity)
+    // -----------------------------------------------------------------------
+    match /activityOptions/{optionId} {
+      allow get: if isValidId(optionId) && (
+        existing().status == 'active'
+        || isAdmin()
+        || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid)
+      );
+      allow list: if existing().status == 'active'
+        || isAdmin()
+        || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(optionId) && isValidActivityOption(incoming())
+        && incoming().optionId == optionId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/activities/$(incoming().activityId))
+        && (
+          isSupplierManager()
+          || (incoming().supplierOwnerUid == request.auth.uid
+            && get(/databases/$(database)/documents/activities/$(incoming().activityId)).data.supplierOwnerUid == request.auth.uid)
+        );
+      allow update: if isVerified() && isValidId(optionId) && isValidActivityOption(incoming())
+        && incoming().optionId == existing().optionId
+        && incoming().activityId == existing().activityId
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isSupplierManager() || existing().supplierOwnerUid == request.auth.uid);
+      allow delete: if isVerified() && isValidId(optionId) && (
+        isSupplierManager() || existing().supplierOwnerUid == request.auth.uid
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // Activity Media Gallery (Photos & Videos)
+    // -----------------------------------------------------------------------
+    match /activityMedia/{mediaId} {
+      allow get: if isValidId(mediaId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(mediaId) && isValidActivityMedia(incoming())
+        && incoming().mediaId == mediaId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSupplierManager()
+          || incoming().supplierOwnerUid == request.auth.uid
+        );
+      allow update: if isVerified() && isValidId(mediaId) && isValidActivityMedia(incoming())
+        && incoming().mediaId == existing().mediaId
+        && incoming().activityId == existing().activityId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isSupplierManager() || existing().supplierOwnerUid == request.auth.uid);
+      allow delete: if isVerified() && isValidId(mediaId) && (
+        isSupplierManager() || existing().supplierOwnerUid == request.auth.uid
+      );
+    }
+
+    // -----------------------------------------------------------------------
+    // Shared Inventory Resources (Jet Skis, Boats, Vehicles, Instructors)
+    // -----------------------------------------------------------------------
+    match /inventoryResources/{resourceId} {
+      allow get: if isValidId(resourceId) && (
+        existing().status == 'active'
+        || isAdmin()
+        || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid)
+      );
+      allow list: if existing().status == 'active'
+        || isAdmin()
+        || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(resourceId) && isValidInventoryResource(incoming())
+        && incoming().resourceId == resourceId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSupplierManager()
+          || (incoming().supplierOwnerUid == request.auth.uid
+            && exists(/databases/$(database)/documents/suppliers/$(incoming().supplierId))
+            && get(/databases/$(database)/documents/suppliers/$(incoming().supplierId)).data.ownerUid == request.auth.uid)
+        );
+      allow update: if isVerified() && isValidId(resourceId) && isValidInventoryResource(incoming())
+        && incoming().resourceId == existing().resourceId
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isSupplierManager() || existing().supplierOwnerUid == request.auth.uid);
+    }
+
+    // -----------------------------------------------------------------------
+    // Shared Resource Schedules (Atomic Per-Resource Per-Day Lock Docs)
+    // -----------------------------------------------------------------------
+    match /resourceSchedules/{scheduleId} {
+      allow get: if isValidId(scheduleId);
+      allow list: if isSignedIn();
+      allow create: if isVerified() && isValidId(scheduleId) && isValidResourceSchedule(incoming())
+        && incoming().scheduleId == scheduleId
+        && incoming().version == 1
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(scheduleId) && isValidResourceSchedule(incoming())
+        && incoming().scheduleId == existing().scheduleId
+        && incoming().resourceId == existing().resourceId
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().dateLabel == existing().dateLabel
+        && incoming().version == existing().version + 1
+        && incoming().updatedAt == request.time;
+    }
+
+    // -----------------------------------------------------------------------
+    // Inventory Allocations Ledger
+    // -----------------------------------------------------------------------
+    match /inventoryAllocations/{allocationId} {
+      allow get: if isValidId(allocationId) && isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(allocationId) && isValidAllocation(incoming())
+        && incoming().allocationId == allocationId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(allocationId) && isValidAllocation(incoming())
+        && incoming().allocationId == existing().allocationId
+        && incoming().resourceId == existing().resourceId
+        && incoming().activityId == existing().activityId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+    }
+
+    // -----------------------------------------------------------------------
+    // Activity Revisions & Approval Audit History (Immutable)
+    // -----------------------------------------------------------------------
+    match /activityRevisions/{revisionId} {
+      allow get: if isValidId(revisionId) && isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(revisionId) && isValidRevision(incoming())
+        && incoming().revisionId == revisionId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          isAdmin()
+          || (incoming().actorRole == 'supplier' && incoming().supplierOwnerUid == request.auth.uid)
+        );
+      allow update, delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Activity Reviews
+    // -----------------------------------------------------------------------
+    match /activityReviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if true;
+      allow create: if isVerified() && isValidId(reviewId) && isValidReview(incoming())
+        && incoming().reviewId == reviewId
+        && incoming().customerUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(reviewId) && isValidReview(incoming())
+        && incoming().reviewId == existing().reviewId
+        && incoming().activityId == existing().activityId
+        && incoming().customerUid == existing().customerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (isAdmin() || existing().supplierOwnerUid == request.auth.uid)
+        && incoming().diff(existing()).affectedKeys().hasOnly(['supplierReply', 'updatedAt']);
+    }
+
+    // -----------------------------------------------------------------------
+    // Availability Slots (Atomic Holds & Bookings)
+    // -----------------------------------------------------------------------
+    match /availabilitySlots/{slotId} {
+      allow get: if isValidId(slotId) && (existing().status == 'active' || isAdmin() || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid));
+      allow list: if existing().status == 'active' || isAdmin() || (isSignedIn() && existing().supplierOwnerUid == request.auth.uid);
+      allow create: if isVerified() && isValidId(slotId) && isValidSlot(incoming())
+        && incoming().slotId == slotId
+        && incoming().capacityHeld == 0
+        && incoming().capacityBooked == 0
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/activities/$(incoming().activityId))
+        && (
+          isSupplierManager()
+          || (incoming().supplierOwnerUid == request.auth.uid
+            && get(/databases/$(database)/documents/activities/$(incoming().activityId)).data.supplierOwnerUid == request.auth.uid)
+        );
+      allow update: if isVerified() && isValidId(slotId) && isValidSlot(incoming())
+        && incoming().slotId == existing().slotId
+        && incoming().activityId == existing().activityId
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().updatedAt == request.time
+        && (
+          ((isSupplierManager() || existing().supplierOwnerUid == request.auth.uid)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['capacityTotal', 'priceMinor', 'status', 'version', 'updatedAt']))
+          || (isSignedIn()
+            && incoming().version == existing().version + 1
+            && incoming().capacityTotal == existing().capacityTotal
+            && incoming().priceMinor == existing().priceMinor
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['capacityHeld', 'capacityBooked', 'version', 'updatedAt']))
+          || isOpsAdmin()
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Inventory Holds
+    // -----------------------------------------------------------------------
+    match /inventoryHolds/{holdId} {
+      allow get: if isValidId(holdId) && isSignedIn() && (existing().customerUid == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (existing().customerUid == request.auth.uid || isAdmin());
+      allow create: if isVerified() && isValidId(holdId) && isValidHold(incoming())
+        && incoming().holdId == holdId
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'active'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/availabilitySlots/$(incoming().slotId));
+      allow update: if isVerified() && isValidId(holdId) && isValidHold(incoming())
+        && incoming().holdId == existing().holdId
+        && incoming().customerUid == existing().customerUid
+        && incoming().slotId == existing().slotId
+        && incoming().activityId == existing().activityId
+        && incoming().quantity == existing().quantity
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (existing().customerUid == request.auth.uid || isOpsAdmin())
+        && incoming().status in ['converted', 'released', 'expired']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+    }
+
+    // -----------------------------------------------------------------------
+    // Bookings
+    // -----------------------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (
+        existing().customerUid == request.auth.uid
+        || existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customerUid == request.auth.uid
+        || existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(bookingId) && isValidBooking(incoming())
+        && incoming().bookingId == bookingId
+        && incoming().customerUid == request.auth.uid
+        && incoming().paymentMode == 'sandbox'
+        && incoming().paymentStatus == 'sandbox_paid'
+        && incoming().status == 'confirmed'
+        && incoming().refundMinor == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/availabilitySlots/$(incoming().slotId))
+        && existsAfter(/databases/$(database)/documents/tickets/$(incoming().ticketId));
+      allow update: if isVerified() && isValidId(bookingId) && isValidBooking(incoming())
+        && incoming().bookingId == existing().bookingId
+        && incoming().bookingRef == existing().bookingRef
+        && incoming().ticketId == existing().ticketId
+        && incoming().customerUid == existing().customerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().grossMinor == existing().grossMinor
+        && incoming().commissionMinor == existing().commissionMinor
+        && incoming().supplierNetMinor == existing().supplierNetMinor
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().customerUid == request.auth.uid
+            && existing().status == 'confirmed'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'refundMinor', 'updatedAt']))
+          || (existing().supplierOwnerUid == request.auth.uid
+            && existing().status == 'confirmed'
+            && incoming().status == 'checked_in'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || ((isOpsAdmin() || isFinanceAdmin())
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'refundMinor', 'updatedAt']))
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Tickets (Public-safe non-guessable QR verification)
+    // -----------------------------------------------------------------------
+    match /tickets/{ticketId} {
+      allow get: if isValidId(ticketId) && ticketId.size() >= 12;
+      allow list: if isSignedIn() && (
+        existing().customerUid == request.auth.uid
+        || existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(ticketId) && isValidTicket(incoming())
+        && incoming().ticketId == ticketId
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'valid'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified() && isValidId(ticketId) && isValidTicket(incoming())
+        && incoming().ticketId == existing().ticketId
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerUid == existing().customerUid
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (existing().customerUid == request.auth.uid
+            && existing().status == 'valid'
+            && incoming().status == 'cancelled'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (existing().supplierOwnerUid == request.auth.uid
+            && existing().status == 'valid'
+            && incoming().status == 'checked_in'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+          || (isOpsAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']))
+        );
+    }
+
+    // -----------------------------------------------------------------------
+    // Refunds
+    // -----------------------------------------------------------------------
+    match /refunds/{refundId} {
+      allow get: if isValidId(refundId) && isSignedIn() && (
+        existing().customerUid == request.auth.uid
+        || existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().customerUid == request.auth.uid
+        || existing().supplierOwnerUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(refundId) && isValidRefund(incoming())
+        && incoming().refundId == refundId
+        && incoming().customerUid == request.auth.uid
+        && incoming().status == 'requested'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isFinanceAdmin() && isValidId(refundId) && isValidRefund(incoming())
+        && incoming().refundId == existing().refundId
+        && incoming().bookingId == existing().bookingId
+        && incoming().customerUid == existing().customerUid
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'amountMinor', 'updatedAt']);
+    }
+
+    // -----------------------------------------------------------------------
+    // Commission Rules
+    // -----------------------------------------------------------------------
+    match /commissionRules/{ruleId} {
+      allow get: if isValidId(ruleId) && isSignedIn();
+      allow list: if isSignedIn();
+      allow create, update: if isFinanceAdmin() && isValidId(ruleId) && isValidCommissionRule(incoming())
+        && incoming().ruleId == ruleId
+        && incoming().updatedByUid == request.auth.uid
+        && incoming().updatedAt == request.time;
+    }
+
+    // -----------------------------------------------------------------------
+    // Financial Ledger (Immutable Append-Only)
+    // -----------------------------------------------------------------------
+    match /ledgerEntries/{entryId} {
+      allow get: if isValidId(entryId) && isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isFinanceAdmin()
+        || isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isFinanceAdmin()
+        || isSuperAdmin()
+      );
+      allow create: if isVerified() && isValidId(entryId) && isValidLedgerEntry(incoming())
+        && incoming().entryId == entryId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && (
+          incoming().entryType in ['booking_gross', 'commission_fee', 'refund_debit']
+          || (incoming().entryType == 'settlement_payout' && isFinanceAdmin())
+        );
+      allow update, delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // Settlements (AED 5,000 gross threshold = 500000 fils)
+    // -----------------------------------------------------------------------
+    match /settlements/{settlementId} {
+      allow get: if isValidId(settlementId) && isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isFinanceAdmin()
+        || isSuperAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().supplierOwnerUid == request.auth.uid
+        || isFinanceAdmin()
+        || isSuperAdmin()
+      );
+      allow create: if isVerified() && isValidId(settlementId) && isValidSettlement(incoming())
+        && incoming().settlementId == settlementId
+        && incoming().supplierOwnerUid == request.auth.uid
+        && incoming().status == 'requested'
+        && incoming().grossEligibleMinor >= 500000
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isFinanceAdmin() && isValidId(settlementId) && isValidSettlement(incoming())
+        && incoming().settlementId == existing().settlementId
+        && incoming().supplierId == existing().supplierId
+        && incoming().supplierOwnerUid == existing().supplierOwnerUid
+        && incoming().grossEligibleMinor == existing().grossEligibleMinor
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && existing().status in ['requested', 'approved']
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminNote', 'updatedAt']);
+    }
+
+    // -----------------------------------------------------------------------
+    // Sandbox Email Delivery Log (Notifications)
+    // -----------------------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isSignedIn() && (
+        existing().recipientUid == request.auth.uid
+        || isAdmin()
+      );
+      allow list: if isSignedIn() && (
+        existing().recipientUid == request.auth.uid
+        || isAdmin()
+      );
+      allow create: if isVerified() && isValidId(notificationId) && isValidNotification(incoming())
+        && incoming().notificationId == notificationId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin() && isValidId(notificationId) && isValidNotification(incoming())
+        && incoming().notificationId == existing().notificationId
+        && incoming().recipientUid == existing().recipientUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['deliveryStatus', 'retryCount', 'updatedAt']);
+    }
+
+    // -----------------------------------------------------------------------
+    // Audit Events (Immutable Append-Only)
+    // -----------------------------------------------------------------------
+    match /auditEvents/{eventId} {
+      allow get: if isValidId(eventId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(eventId) && isValidAuditEvent(incoming())
+        && incoming().eventId == eventId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    // -----------------------------------------------------------------------
+    // App Meta (One-time seeding guard)
+    // -----------------------------------------------------------------------
+    match /appMeta/{metaId} {
+      allow get: if isValidId(metaId) && isAdmin();
+      allow create, update: if isSuperAdmin() && isValidId(metaId)
+        && incoming().keys().hasAll(['seeded', 'updatedAt'])
+        && incoming().keys().hasOnly(['seeded', 'updatedAt'])
+        && incoming().seeded is bool
+        && incoming().updatedAt == request.time;
+    }
+  }
+}

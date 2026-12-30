@@ -1,0 +1,522 @@
+{
+  "entities": {
+    "User": {
+      "title": "User",
+      "description": "Public-safe user profile without privileged role flags or private contact info.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "UserPrivate": {
+      "title": "UserPrivate",
+      "description": "Isolated PII record accessible only to the owning user and admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "nationality": { "type": "string", "maxLength": 80 },
+        "preferredCurrency": { "type": "string", "enum": ["AED"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Admin": {
+      "title": "Admin",
+      "description": "Invitation-only or owner-bootstrapped admin role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "role": { "type": "string", "enum": ["super_admin", "operations", "finance", "supplier_manager"] },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    },
+    "AdminInvite": {
+      "title": "AdminInvite",
+      "description": "Controlled invitation record granting a specific admin role on verified signup.",
+      "type": "object",
+      "properties": {
+        "inviteId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "role": { "type": "string", "enum": ["super_admin", "operations", "finance", "supplier_manager"] },
+        "status": { "type": "string", "enum": ["pending", "accepted", "revoked"] },
+        "invitedByUid": { "type": "string", "maxLength": 128 },
+        "acceptedByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["inviteId", "email", "role", "status", "invitedByUid", "createdAt", "updatedAt"]
+    },
+    "Supplier": {
+      "title": "Supplier",
+      "description": "Independent UAE tour operator profile with approval lifecycle.",
+      "type": "object",
+      "properties": {
+        "supplierId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "businessName": { "type": "string", "maxLength": 140 },
+        "contactName": { "type": "string", "maxLength": 120 },
+        "contactEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "contactPhone": { "type": "string", "maxLength": 40 },
+        "emirate": { "type": "string", "enum": ["Dubai", "Abu Dhabi", "Ras Al Khaimah", "Sharjah", "Fujairah"] },
+        "tradeLicenseRef": { "type": "string", "maxLength": 100 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "status": { "type": "string", "enum": ["pending", "approved", "rejected", "suspended"] },
+        "commissionBps": { "type": "integer" },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["supplierId", "ownerUid", "businessName", "contactName", "contactEmail", "emirate", "tradeLicenseRef", "status", "commissionBps", "createdAt", "updatedAt"]
+    },
+    "Activity": {
+      "title": "Activity",
+      "description": "Bookable UAE tour or activity published by an approved supplier.",
+      "type": "object",
+      "properties": {
+        "activityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierName": { "type": "string", "maxLength": 140 },
+        "title": { "type": "string", "maxLength": 160 },
+        "subtitle": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 3000 },
+        "destination": { "type": "string", "enum": ["Dubai", "Abu Dhabi", "Ras Al Khaimah", "Sharjah", "Fujairah"] },
+        "category": { "type": "string", "enum": ["Desert", "Architecture", "Water", "Culture", "Mountains", "Private"] },
+        "durationLabel": { "type": "string", "maxLength": 60 },
+        "meetingPoint": { "type": "string", "maxLength": 240 },
+        "cancellationPolicy": { "type": "string", "enum": ["flexible_24h", "moderate_48h", "non_refundable"] },
+        "basePriceMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["AED"] },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "inclusions": { "type": "array" },
+        "packages": { "type": "array" },
+        "timezone": { "type": "string", "enum": ["Asia/Dubai"] },
+        "status": { "type": "string", "enum": ["draft", "pending_review", "pending_approval", "approved", "published", "changes_requested", "paused", "rejected", "archived"] },
+        "completionPct": { "type": "integer" },
+        "commissionBps": { "type": "integer" },
+        "highlights": { "type": "array" },
+        "exclusions": { "type": "array" },
+        "addons": { "type": "array" },
+        "location": { "type": "object" },
+        "schedule": { "type": "object" },
+        "bookingRequirements": { "type": "object" },
+        "cancellationConfig": { "type": "object" },
+        "additionalInfo": { "type": "object" },
+        "categoryConfig": { "type": "object" },
+        "lastReviewFeedback": { "type": "string", "maxLength": 1000 },
+        "lastReviewedBy": { "type": "string", "maxLength": 200 },
+        "lastReviewedAt": { "type": "string", "maxLength": 40 },
+        "revisionNumber": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["activityId", "supplierId", "supplierOwnerUid", "supplierName", "title", "destination", "category", "durationLabel", "meetingPoint", "cancellationPolicy", "basePriceMinor", "currency", "imageUrl", "timezone", "status", "createdAt", "updatedAt"]
+    },
+    "AvailabilitySlot": {
+      "title": "AvailabilitySlot",
+      "description": "Timed capacity slot for transactional inventory holds and bookings.",
+      "type": "object",
+      "properties": {
+        "slotId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "activityId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "dateLabel": { "type": "string", "maxLength": 20 },
+        "timeLabel": { "type": "string", "maxLength": 20 },
+        "startUtc": { "type": "string", "maxLength": 40 },
+        "timezone": { "type": "string", "enum": ["Asia/Dubai"] },
+        "capacityTotal": { "type": "integer" },
+        "capacityHeld": { "type": "integer" },
+        "capacityBooked": { "type": "integer" },
+        "priceMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["AED"] },
+        "status": { "type": "string", "enum": ["active", "closed"] },
+        "version": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["slotId", "activityId", "supplierId", "supplierOwnerUid", "dateLabel", "timeLabel", "startUtc", "timezone", "capacityTotal", "capacityHeld", "capacityBooked", "priceMinor", "currency", "status", "version", "updatedAt"]
+    },
+    "InventoryHold": {
+      "title": "InventoryHold",
+      "description": "Expiring 15-minute reservation created prior to sandbox checkout.",
+      "type": "object",
+      "properties": {
+        "holdId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "slotId": { "type": "string", "maxLength": 128 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "quantity": { "type": "integer" },
+        "expiresAtMs": { "type": "integer" },
+        "status": { "type": "string", "enum": ["active", "converted", "released", "expired"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["holdId", "slotId", "activityId", "customerUid", "quantity", "expiresAtMs", "status", "createdAt", "updatedAt"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "Confirmed or cancelled customer booking with minor-unit financial snapshot.",
+      "type": "object",
+      "properties": {
+        "bookingId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingRef": { "type": "string", "maxLength": 40 },
+        "ticketId": { "type": "string", "maxLength": 128 },
+        "idempotencyKey": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "leadName": { "type": "string", "maxLength": 120 },
+        "leadEmail": { "type": "string", "format": "email", "maxLength": 200 },
+        "leadPhone": { "type": "string", "maxLength": 40 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 140 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "activityTitle": { "type": "string", "maxLength": 160 },
+        "destination": { "type": "string", "maxLength": 40 },
+        "packageName": { "type": "string", "maxLength": 120 },
+        "slotId": { "type": "string", "maxLength": 128 },
+        "holdId": { "type": "string", "maxLength": 128 },
+        "slotDateLabel": { "type": "string", "maxLength": 20 },
+        "slotTimeLabel": { "type": "string", "maxLength": 20 },
+        "timezone": { "type": "string", "enum": ["Asia/Dubai"] },
+        "cancellationPolicy": { "type": "string", "enum": ["flexible_24h", "moderate_48h", "non_refundable"] },
+        "participantCount": { "type": "integer" },
+        "grossMinor": { "type": "integer" },
+        "discountMinor": { "type": "integer" },
+        "feesMinor": { "type": "integer" },
+        "taxMinor": { "type": "integer" },
+        "commissionBps": { "type": "integer" },
+        "commissionMinor": { "type": "integer" },
+        "supplierNetMinor": { "type": "integer" },
+        "refundMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["AED"] },
+        "paymentMode": { "type": "string", "enum": ["sandbox"] },
+        "paymentStatus": { "type": "string", "enum": ["sandbox_paid", "refund_pending", "refunded"] },
+        "status": { "type": "string", "enum": ["confirmed", "cancelled", "checked_in"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["bookingId", "bookingRef", "ticketId", "idempotencyKey", "customerUid", "leadName", "leadEmail", "supplierId", "supplierOwnerUid", "supplierName", "activityId", "activityTitle", "slotId", "slotDateLabel", "slotTimeLabel", "timezone", "cancellationPolicy", "participantCount", "grossMinor", "discountMinor", "feesMinor", "taxMinor", "commissionBps", "commissionMinor", "supplierNetMinor", "refundMinor", "currency", "paymentMode", "paymentStatus", "status", "createdAt", "updatedAt"]
+    },
+    "Ticket": {
+      "title": "Ticket",
+      "description": "Non-guessable QR ticket verification record without private customer contact info.",
+      "type": "object",
+      "properties": {
+        "ticketId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "bookingRef": { "type": "string", "maxLength": 40 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 140 },
+        "activityTitle": { "type": "string", "maxLength": 160 },
+        "destination": { "type": "string", "maxLength": 40 },
+        "slotDateLabel": { "type": "string", "maxLength": 20 },
+        "slotTimeLabel": { "type": "string", "maxLength": 20 },
+        "timezone": { "type": "string", "enum": ["Asia/Dubai"] },
+        "participantCount": { "type": "integer" },
+        "status": { "type": "string", "enum": ["valid", "checked_in", "cancelled"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ticketId", "bookingId", "bookingRef", "customerUid", "supplierId", "supplierOwnerUid", "supplierName", "activityTitle", "destination", "slotDateLabel", "slotTimeLabel", "timezone", "participantCount", "status", "createdAt", "updatedAt"]
+    },
+    "Refund": {
+      "title": "Refund",
+      "description": "Cancellation refund workflow record tracked through Finance/Operations review.",
+      "type": "object",
+      "properties": {
+        "refundId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "bookingRef": { "type": "string", "maxLength": 40 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["AED"] },
+        "reason": { "type": "string", "maxLength": 400 },
+        "status": { "type": "string", "enum": ["requested", "approved", "refunded", "rejected"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["refundId", "bookingId", "bookingRef", "customerUid", "supplierId", "supplierOwnerUid", "amountMinor", "currency", "reason", "status", "createdAt", "updatedAt"]
+    },
+    "CommissionRule": {
+      "title": "CommissionRule",
+      "description": "Global marketplace commission and payout threshold configuration.",
+      "type": "object",
+      "properties": {
+        "ruleId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "defaultCommissionBps": { "type": "integer" },
+        "vatBps": { "type": "integer" },
+        "settlementThresholdMinor": { "type": "integer" },
+        "settlementBasis": { "type": "string", "enum": ["gross", "net"] },
+        "requireActivityApproval": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["ruleId", "defaultCommissionBps", "vatBps", "settlementThresholdMinor", "settlementBasis", "requireActivityApproval", "updatedByUid", "updatedAt"]
+    },
+    "LedgerEntry": {
+      "title": "LedgerEntry",
+      "description": "Immutable append-only minor-unit financial journal entry.",
+      "type": "object",
+      "properties": {
+        "entryId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "bookingRef": { "type": "string", "maxLength": 40 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "entryType": { "type": "string", "enum": ["booking_gross", "commission_fee", "refund_debit", "settlement_payout"] },
+        "amountMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["AED"] },
+        "note": { "type": "string", "maxLength": 300 },
+        "createdByUid": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["entryId", "supplierId", "supplierOwnerUid", "entryType", "amountMinor", "currency", "note", "createdByUid", "createdAt"]
+    },
+    "Settlement": {
+      "title": "Settlement",
+      "description": "Supplier payout request subject to Finance/Super Admin review.",
+      "type": "object",
+      "properties": {
+        "settlementId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "supplierName": { "type": "string", "maxLength": 140 },
+        "grossEligibleMinor": { "type": "integer" },
+        "commissionMinor": { "type": "integer" },
+        "refundsMinor": { "type": "integer" },
+        "netPayableMinor": { "type": "integer" },
+        "currency": { "type": "string", "enum": ["AED"] },
+        "status": { "type": "string", "enum": ["requested", "approved", "paid", "rejected"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["settlementId", "supplierId", "supplierOwnerUid", "supplierName", "grossEligibleMinor", "commissionMinor", "refundsMinor", "netPayableMinor", "currency", "status", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "Sandbox transactional email delivery log with retry state.",
+      "type": "object",
+      "properties": {
+        "notificationId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientRole": { "type": "string", "enum": ["customer", "supplier", "admin"] },
+        "recipientMasked": { "type": "string", "maxLength": 160 },
+        "type": { "type": "string", "enum": ["booking_ticket", "supplier_booking_alert", "cancellation_customer", "cancellation_supplier", "supplier_status", "settlement_update", "admin_invite", "activity_review"] },
+        "subject": { "type": "string", "maxLength": 200 },
+        "bodyPreview": { "type": "string", "maxLength": 1500 },
+        "deliveryStatus": { "type": "string", "enum": ["logged_sandbox", "queued", "failed"] },
+        "retryCount": { "type": "integer" },
+        "relatedRef": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["notificationId", "recipientUid", "recipientRole", "recipientMasked", "type", "subject", "bodyPreview", "deliveryStatus", "retryCount", "createdAt", "updatedAt"]
+    },
+    "AuditEvent": {
+      "title": "AuditEvent",
+      "description": "Immutable governance log recording admin and lifecycle actions.",
+      "type": "object",
+      "properties": {
+        "eventId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "action": { "type": "string", "maxLength": 100 },
+        "targetType": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "summary": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["eventId", "actorUid", "actorEmail", "action", "targetType", "targetId", "summary", "createdAt"]
+    },
+    "AppMeta": {
+      "title": "AppMeta",
+      "description": "Internal singleton flags such as one-time sample seeding guard.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "updatedAt"]
+    },
+    "ActivityOption": {
+      "title": "ActivityOption",
+      "description": "Independent bookable option under an activity with its own duration, price, pricing model, capacity, and linked shared inventory resources.",
+      "type": "object",
+      "properties": {
+        "optionId": { "type": "string", "maxLength": 128 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 160 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "durationMinutes": { "type": "integer" },
+        "prepMinutes": { "type": "integer" },
+        "turnaroundMinutes": { "type": "integer" },
+        "priceMinor": { "type": "integer" },
+        "pricingModel": { "type": "string", "enum": ["per_person", "per_unit", "per_group", "private_charter"] },
+        "participantsPerUnit": { "type": "integer" },
+        "minParticipants": { "type": "integer" },
+        "maxParticipants": { "type": "integer" },
+        "capacityPerDeparture": { "type": "integer" },
+        "resourceIds": { "type": "array" },
+        "cancellationPolicy": { "type": "string", "enum": ["flexible_24h", "moderate_48h", "non_refundable"] },
+        "confirmationMethod": { "type": "string", "enum": ["instant", "manual"] },
+        "status": { "type": "string", "enum": ["active", "paused", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["optionId", "activityId", "supplierId", "supplierOwnerUid", "name", "durationMinutes", "priceMinor", "pricingModel", "status"]
+    },
+    "ActivityMedia": {
+      "title": "ActivityMedia",
+      "description": "Ordered gallery images (server-uploaded or HTTPS URL) and YouTube/Vimeo videos for an activity.",
+      "type": "object",
+      "properties": {
+        "mediaId": { "type": "string", "maxLength": 128 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "type": { "type": "string", "enum": ["image", "video"] },
+        "url": { "type": "string", "maxLength": 600 },
+        "caption": { "type": "string", "maxLength": 200 },
+        "sortOrder": { "type": "integer" },
+        "isFeatured": { "type": "boolean" },
+        "source": { "type": "string", "enum": ["upload", "url", "preset"] }
+      },
+      "required": ["mediaId", "activityId", "supplierId", "supplierOwnerUid", "type", "url", "sortOrder", "isFeatured"]
+    },
+    "InventoryResource": {
+      "title": "InventoryResource",
+      "description": "Shared operational fleet/resource pool (jet skis, boats, 4x4 vehicles, instructors, equipment, rooms).",
+      "type": "object",
+      "properties": {
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 140 },
+        "type": { "type": "string", "enum": ["jet_ski", "boat", "vehicle", "instructor", "equipment", "room", "custom"] },
+        "totalQuantity": { "type": "integer" },
+        "maxOccupantsPerUnit": { "type": "integer" },
+        "prepMinutes": { "type": "integer" },
+        "turnaroundMinutes": { "type": "integer" },
+        "maintenanceBlocks": { "type": "array" },
+        "status": { "type": "string", "enum": ["active", "inactive"] }
+      },
+      "required": ["resourceId", "supplierId", "supplierOwnerUid", "name", "type", "totalQuantity", "status"]
+    },
+    "ResourceSchedule": {
+      "title": "ResourceSchedule",
+      "description": "Daily atomic lock document storing all time-range blocks for a shared resource with optimistic version counter.",
+      "type": "object",
+      "properties": {
+        "scheduleId": { "type": "string", "maxLength": 160 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "dateLabel": { "type": "string", "maxLength": 20 },
+        "blocks": { "type": "array" },
+        "version": { "type": "integer" }
+      },
+      "required": ["scheduleId", "resourceId", "supplierId", "supplierOwnerUid", "dateLabel", "blocks", "version"]
+    },
+    "InventoryAllocation": {
+      "title": "InventoryAllocation",
+      "description": "Auditable resource allocation linking a booking to specific shared resource units and time window.",
+      "type": "object",
+      "properties": {
+        "allocationId": { "type": "string", "maxLength": 128 },
+        "bookingId": { "type": "string", "maxLength": 128 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "optionId": { "type": "string", "maxLength": 128 },
+        "resourceId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "dateLabel": { "type": "string", "maxLength": 20 },
+        "startMin": { "type": "integer" },
+        "endMin": { "type": "integer" },
+        "unitsReserved": { "type": "integer" },
+        "status": { "type": "string", "enum": ["confirmed", "held", "released", "cancelled"] }
+      },
+      "required": ["allocationId", "bookingId", "resourceId", "dateLabel", "startMin", "endMin", "unitsReserved", "status"]
+    },
+    "ActivityRevision": {
+      "title": "ActivityRevision",
+      "description": "Immutable append-only activity configuration & approval revision history.",
+      "type": "object",
+      "properties": {
+        "revisionId": { "type": "string", "maxLength": 128 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "revisionNumber": { "type": "integer" },
+        "action": { "type": "string" },
+        "feedback": { "type": "string", "maxLength": 1000 },
+        "actorUid": { "type": "string", "maxLength": 128 },
+        "actorEmail": { "type": "string", "maxLength": 200 },
+        "actorRole": { "type": "string", "enum": ["supplier", "admin"] },
+        "snapshotSummary": { "type": "string", "maxLength": 600 }
+      },
+      "required": ["revisionId", "activityId", "revisionNumber", "action", "actorUid", "actorEmail", "actorRole"]
+    },
+    "ActivityReview": {
+      "title": "ActivityReview",
+      "description": "Publicly readable customer review with supplier reply support.",
+      "type": "object",
+      "properties": {
+        "reviewId": { "type": "string", "maxLength": 128 },
+        "activityId": { "type": "string", "maxLength": 128 },
+        "supplierId": { "type": "string", "maxLength": 128 },
+        "supplierOwnerUid": { "type": "string", "maxLength": 128 },
+        "customerUid": { "type": "string", "maxLength": 128 },
+        "customerName": { "type": "string", "maxLength": 120 },
+        "rating": { "type": "integer" },
+        "comment": { "type": "string", "maxLength": 1500 },
+        "supplierReply": { "type": "string", "maxLength": 1000 }
+      },
+      "required": ["reviewId", "activityId", "customerUid", "customerName", "rating", "comment"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": { "schema": { "$ref": "User" }, "description": "Public-safe user profile" },
+    "/users/{userId}/private/{docId}": { "schema": { "$ref": "UserPrivate" }, "description": "Isolated PII profile" },
+    "/admins/{adminId}": { "schema": { "$ref": "Admin" }, "description": "Admin RBAC assignments" },
+    "/adminInvites/{inviteId}": { "schema": { "$ref": "AdminInvite" }, "description": "Invitation-only admin grants" },
+    "/suppliers/{supplierId}": { "schema": { "$ref": "Supplier" }, "description": "Independent UAE tour suppliers" },
+    "/activities/{activityId}": { "schema": { "$ref": "Activity" }, "description": "Marketplace activities catalog" },
+    "/activityOptions/{optionId}": { "schema": { "$ref": "ActivityOption" }, "description": "Independent bookable options per activity" },
+    "/activityMedia/{mediaId}": { "schema": { "$ref": "ActivityMedia" }, "description": "Ordered photos and videos per activity" },
+    "/inventoryResources/{resourceId}": { "schema": { "$ref": "InventoryResource" }, "description": "Shared supplier resource pools" },
+    "/resourceSchedules/{scheduleId}": { "schema": { "$ref": "ResourceSchedule" }, "description": "Atomic daily overlap schedules per resource" },
+    "/inventoryAllocations/{allocationId}": { "schema": { "$ref": "InventoryAllocation" }, "description": "Per-booking shared resource allocations" },
+    "/activityRevisions/{revisionId}": { "schema": { "$ref": "ActivityRevision" }, "description": "Immutable activity edit & review revision log" },
+    "/activityReviews/{reviewId}": { "schema": { "$ref": "ActivityReview" }, "description": "Customer reviews and supplier replies" },
+    "/availabilitySlots/{slotId}": { "schema": { "$ref": "AvailabilitySlot" }, "description": "Timed capacity slots & option anchors" },
+    "/inventoryHolds/{holdId}": { "schema": { "$ref": "InventoryHold" }, "description": "Expiring reservation holds" },
+    "/bookings/{bookingId}": { "schema": { "$ref": "Booking" }, "description": "Customer bookings & minor-unit snapshots" },
+    "/tickets/{ticketId}": { "schema": { "$ref": "Ticket" }, "description": "Public-safe QR ticket verification docs" },
+    "/refunds/{refundId}": { "schema": { "$ref": "Refund" }, "description": "Refund workflow records" },
+    "/commissionRules/{ruleId}": { "schema": { "$ref": "CommissionRule" }, "description": "Global commission & threshold rules" },
+    "/ledgerEntries/{entryId}": { "schema": { "$ref": "LedgerEntry" }, "description": "Immutable financial journal" },
+    "/settlements/{settlementId}": { "schema": { "$ref": "Settlement" }, "description": "Supplier payout requests" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "Notification" }, "description": "Sandbox transactional email log" },
+    "/auditEvents/{eventId}": { "schema": { "$ref": "AuditEvent" }, "description": "Immutable admin/lifecycle audit trail" },
+    "/appMeta/{metaId}": { "schema": { "$ref": "AppMeta" }, "description": "One-time seed sentinel docs" }
+  }
+}

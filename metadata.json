@@ -1,0 +1,6 @@
+{
+  "name": "Rango Travel Guide",
+  "description": "UAE multi-vendor tours and activities marketplace for Dubai, Abu Dhabi, and Ras Al Khaimah with customer booking, supplier portal, and invitation-only admin console.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
