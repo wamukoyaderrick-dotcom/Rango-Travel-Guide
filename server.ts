@@ -166,11 +166,15 @@ function escapeXml(value: string): string {
     .replace(/'/g, '&apos;');
 }
 
+function cleanEnvValue(raw: string | undefined): string {
+  return (raw || '').trim().replace(/^['"]+|['"]+$/g, '').trim();
+}
+
 function isResendConfigured(): boolean {
   return (
-    (process.env.EMAIL_PROVIDER || '').toLowerCase() === 'resend' &&
-    Boolean((process.env.EMAIL_PROVIDER_API_KEY || '').trim()) &&
-    Boolean((process.env.EMAIL_FROM || '').trim())
+    cleanEnvValue(process.env.EMAIL_PROVIDER).toLowerCase() === 'resend' &&
+    Boolean(cleanEnvValue(process.env.EMAIL_PROVIDER_API_KEY)) &&
+    Boolean(cleanEnvValue(process.env.EMAIL_FROM))
   );
 }
 
@@ -415,9 +419,9 @@ async function startServer(): Promise<void> {
       currency: 'AED',
       appUrl: getSafeBaseUrl(),
       emailDelivery: liveEmail ? 'resend_configured' : 'sandbox_log_only',
-      emailProvider: (process.env.EMAIL_PROVIDER || 'sandbox').trim().toLowerCase() || 'sandbox',
-      emailFromConfigured: Boolean((process.env.EMAIL_FROM || '').trim()),
-      emailKeyConfigured: Boolean((process.env.EMAIL_PROVIDER_API_KEY || '').trim()),
+      emailProvider: cleanEnvValue(process.env.EMAIL_PROVIDER).toLowerCase() || 'sandbox',
+      emailFromConfigured: Boolean(cleanEnvValue(process.env.EMAIL_FROM)),
+      emailKeyConfigured: Boolean(cleanEnvValue(process.env.EMAIL_PROVIDER_API_KEY)),
       mediaStorage: externalStorage ? 'external_configured' : 'local_uploads_sandbox',
       paymentProvider: payment.provider,
       webhookSecretConfigured: payment.webhookSecretConfigured,
@@ -653,25 +657,35 @@ async function startServer(): Promise<void> {
     }
 
     try {
+      const apiKey = cleanEnvValue(process.env.EMAIL_PROVIDER_API_KEY).replace(/^Bearer\s+/i, '').trim();
+      const fromAddress = cleanEnvValue(process.env.EMAIL_FROM);
       const providerRes = await fetch('https://api.resend.com/emails', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${(process.env.EMAIL_PROVIDER_API_KEY || '').trim()}`,
+          Authorization: `Bearer ${apiKey}`,
         },
         body: JSON.stringify({
-          from: (process.env.EMAIL_FROM || '').trim(),
+          from: fromAddress,
           to: [parsed.data.to],
           subject: safeSubject,
           text: parsed.data.text,
         }),
       });
       if (!providerRes.ok) {
+        const errPayload = (await providerRes.json().catch(() => ({}))) as {
+          message?: string;
+          name?: string;
+          statusCode?: number;
+        };
+        const reason = typeof errPayload.message === 'string' && errPayload.message.trim()
+          ? errPayload.message.trim().slice(0, 240)
+          : `HTTP ${providerRes.status}`;
         res.status(502).json({
           delivered: false,
           mode: 'resend_error',
           recipientMasked,
-          error: 'Email provider rejected the delivery request.',
+          error: `Email provider rejected the delivery request: ${reason}`,
         });
         return;
       }
